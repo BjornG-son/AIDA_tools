@@ -18,18 +18,20 @@ lx1 = .43;
 lx2 = .54;
 ly = .085;
 
+% Drop-down labels and the position of the current camera model
+[optmod_labels,~,optmod_idx] = starcal_optmod_list(SkMp.optmod);
+
 opt_mod = SkMp.optmod;
-if opt_mod < 0 || opt_mod == 7 || opt_mod == 8 
+parStrs = {'focal(fu)','focal(fv)','Alpha','Beta','Gamma','du','dv','alpha (shape)'};
+if opt_mod < 0 || opt_mod == 7 || opt_mod == 8
+  % Non-parametric models: dummy start values for the GUI
   startpar = [exp(1),(-1).^.5,pi,2^.5,0.61803,0,7,8];
-  parStrs = {'focal(fu)','focal(fv)','Alpha','Beta','Gamma','du','dv','alfa'};
-  opt_mod = 7;
 else
-  startpar = SkMp.optpar;
+  % Legacy parametric models (1, 2, 4, 5, and approximately 3) are
+  % shown with the parameters of the general model 12
+  startpar = camera_optmod_legacy2general(SkMp.optpar,opt_mod,true);
   if opt_mod == 11
-    opt_mod = 9;
     parStrs = {'u0','v0','f0','f1','df(u,v)','rot','azimuth','elevation'};
-  else
-    parStrs = {'focal(fu)','focal(fv)','Alpha','Beta','Gamma','du','dv','alfa'};
   end
 end
 figoptp = figure('Name','Projection par',...
@@ -107,9 +109,9 @@ ui7(12) = uicontrol('Units','normalized',...
 		   'String',num8str(startpar(8)));
 ui7(8) = uicontrol('Units','normalized',...
 		   'Style','Popup',...
-		   'String','f tg(theta)|f sin(a theta)|f(1-a)tg(theta)+f a theta|f theta|f tg(a theta)|allsSkib|Non-param|rot-Non-par|ASK',...
+		   'String',optmod_labels,...
 		   'Position',[sx2,.19,lx2,ly],...
-		   'Value',opt_mod);
+		   'Value',optmod_idx);
 ui7(10) = uicontrol('Units','normalized',...
 		   'Style','Pushbutton',...
 		   'String','Search',...
@@ -135,7 +137,7 @@ if ( version_nr > 5.1 )
   set(ui7a(5),'TooltipString','(un)Lock the VERTICAL FOCAL WIDTH');
   set(ui7a(6),'TooltipString','(un)Lock the horizontal displacement of optical axis');
   set(ui7a(7),'TooltipString','(un)Lock the vertical displacement of optical axis');
-  set(ui7a(12),'TooltipString','(un)Lock the weighting factor alfa (relevant for mode 3)');
+  set(ui7a(12),'TooltipString','(un)Lock the projection shape parameter alpha (1 pin-hole, 0 equidistant, -1 orthographic)');
   set(ui7a(8),'TooltipString','Change the optical camera model, see help');
   set(ui7(1),'TooltipString','Change the EAST-WEST angle')
   set(ui7(2),'TooltipString','Change the NORTH-SOUTH angle');
@@ -144,7 +146,10 @@ if ( version_nr > 5.1 )
   set(ui7(5),'TooltipString','Change the VERTICAL FOCAL WIDTH');
   set(ui7(6),'TooltipString','Change the horizontal displacement of optical axis');
   set(ui7(7),'TooltipString','Change the vertical displacement of optical axis');
-  set(ui7(12),'TooltipString','Change the weighting factor alfa (relevant for mode 3)');
+  set(ui7(12),'TooltipString',['Change the projection shape parameter alpha: ',...
+                    'tan(alpha*theta)/alpha for alpha > 0 (1 pin-hole, 1/2 stereographic), ',...
+                    'theta for alpha = 0 (equidistant), ',...
+                    'sin(alpha*theta)/alpha for alpha < 0 (-1/2 equisolid, -1 orthographic)']);
   set(ui7(8),'TooltipString','Change the optical camera model, see help');
   set(ui7(10),'TooltipString','Optimize the optical parameters to minimal error');
   set(ui7(11),'TooltipString','Guess what?');

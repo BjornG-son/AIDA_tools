@@ -62,7 +62,7 @@ if ( bitpix == 8 )
   
 elseif ( bitpix == 16 )
   
-  fwrite(fid,data','int16');
+  fwrite(fid,data','int16',0,'b');
   
 end
 if ( bitpix == 32 )

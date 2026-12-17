@@ -1,0 +1,29 @@
+--- a/Starcal/automat2.m
++++ b/Starcal/automat2.m
+@@ -40,12 +40,23 @@
+   el = starteauw(i,2);
+   
+   [u,w] = camera_model(az,el,e1,e2,e3,optpar,mode,imsiz);
+-  tdiff = tdiff + (u-(starteauw(i,3)))^2+(w-(starteauw(i,4)))^2;
++  d2 = (u-(starteauw(i,3)))^2+(w-(starteauw(i,4)))^2;
++  if ~isfinite(d2)
++    % The star falls outside the range of the projection (possible
++    % for the general model 12 with large |alpha|): penalise
++    % heavily instead of letting NaN into the minimisation.
++    d2 = 1e8;
++  end
++  tdiff = tdiff + d2;
+   
+ end
+ 
+-if ( mode ~= 3 )
+-  
++if any( mode == [1 2 4 5] )
++  % Legacy behaviour: weakly pull optpar(8) towards 1. Not done for
++  % the general model 12, where optpar(8) = alpha is a free shape
++  % parameter (1 pin-hole, 0 equidistant, -1 orthographic), for
++  % the legacy model 3, nor for the ASK model 11, where optpar(8)
++  % is not a shape parameter.
+   diff = tdiff^.5 + ( qwe - 1 )^2;
+   
+ else

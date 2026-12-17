@@ -1,0 +1,52 @@
+--- a/Starcal/stargui.m
++++ b/Starcal/stargui.m
+@@ -33,6 +33,21 @@
+   end
+ end
+ 
++% Legacy parametric camera models are converted to the general
++% camera model 12: exactly for models 1, 2, 4 and 5, approximately
++% (least-squares fit) for model 3.
++[optpar,optmod,optmod_exact,optmod_maxdev] = camera_optmod_legacy2general(optpar,optmod,true);
++if ~optmod_exact
++  if optmod == 12
++    fprintf(['Approximated legacy camera model 3 with the general model, alpha = %g,\n',...
++             'max deviation %.2f pixels. Re-run the search for optical parameters.\n'],...
++            optpar(8),optmod_maxdev*max(size(cal_image)))
++  else
++    fprintf('Legacy camera model %d can not be converted to the general model.\n',optmod)
++  end
++end
++clear optmod_exact optmod_maxdev
++
+ SkMp.optpar = optpar;
+ SkMp.optmod = optmod;
+ SkMp.identstars = identstars;
+@@ -42,7 +57,12 @@
+ 
+ %Approximate old FOV.
+ %Make sure the fov angle is always positive by using abs()
+-if optmod==2
++if optmod==12
++  SkMp.oldfov = 180/pi*camera_general_theta(1/2/abs(optpar(2)),optpar(8));
++  if ~isfinite(SkMp.oldfov)
++    SkMp.oldfov = 90/abs(optpar(8));
++  end
++elseif optmod==2
+   SkMp.oldfov = 180/pi*asin(1/2/abs(optpar(2)))/optpar(8);
+ else
+   SkMp.oldfov = 180/pi*atan(1/2/abs(optpar(2)));
+@@ -52,7 +72,12 @@
+ 
+ SkMp.optpar = optpar;
+ SkMp.optmod = optmod;
+-if optmod==2
++if optmod==12
++  SkMp.oldfov = 180/pi*camera_general_theta(1/2/abs(optpar(2)),optpar(8));
++  if ~isfinite(SkMp.oldfov)
++    SkMp.oldfov = 90/abs(optpar(8));
++  end
++elseif optmod==2
+   SkMp.oldfov = 180/pi*asin(1/2/abs(optpar(2)))/optpar(8);
+ else
+   SkMp.oldfov = 180/pi*atan(1/2/abs(optpar(2)));

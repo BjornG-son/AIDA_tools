@@ -44,6 +44,11 @@ for i = 1:Nrstj
   
   [u,w] = camera_model(az,el,e1,e2,e3,sp,optmod,imsiz);
   pdiff = ((u-(starteauw(i,3)))^2+(w-(starteauw(i,4)))^2)^.5;
+  if ~isfinite(pdiff)
+    % Star outside the range of the projection (general model 12):
+    % count it as a large error instead of letting NaN in.
+    pdiff = 1e4;
+  end
   
   % Huber-type Norm that more and more disregards errors larger
   % than pdiff >~ 5
@@ -51,7 +56,10 @@ for i = 1:Nrstj
   
 end
 
-if ( optmod ~= 3 )
+if any( optmod == [1 2 4 5] )
+  % Legacy behaviour: weakly pull sp(8) towards 1. Not done for the
+  % general model 12 (sp(8) = alpha is a free shape parameter), for
+  % the legacy model 3, nor for the ASK model 11.
   
   diff = tdiff^.5 + ( qwe - 1 )^2;
   

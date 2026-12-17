@@ -131,10 +131,10 @@ else
   disp('You''d better make a function: your_guess_optpar.m')
   disp('That should give an array similiar to the output from:')
   disp('guess_alis_optpar.m')
-  disp('For now using: optpar = [-1 1 0 0 0 0 0 0]')
-  disp('Corresponding to ~45 deg fov and imaging in zenith.')
-  optpar = [-1 1 0 0 0 0 0 0];
-  optmod = 3;
+  disp('For now using: optpar = [-1 1 0 0 0 0 0 1], optmod = 12')
+  disp('Corresponding to ~45 deg fov pin-hole camera imaging in zenith.')
+  optpar = [-1 1 0 0 0 0 0 1];
+  optmod = 12;
 end
 
 [fp,filename,ext] = fileparts(filename);

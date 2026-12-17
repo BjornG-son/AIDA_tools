@@ -13,7 +13,11 @@
 % CAMERA_ROT      - determines the coordinate system of the camera 
 % CAMERA_BASE     - determine the coordinate system of the camera 
 % CAMERA_MIM_TEST - test that camera_model and camera_invmodel inverse-pair
-% 
+% CAMERA_MODEL_SELFTEST - consistency tests of the camera models
+% CAMERA_GENERAL_R      - radial projection of the general camera model 12
+% CAMERA_GENERAL_THETA  - inverse radial projection of the general camera model 12
+% CAMERA_OPTMOD_LEGACY2GENERAL - convert legacy camera models to model 12
+%
 % Next level camera related functions.
 % 
 % PROJECT_DIRECTIONS - calculates the image positions [UA,WA] from (AZ,ZE) 

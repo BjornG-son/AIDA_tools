@@ -33,7 +33,8 @@ elseif ( omode == 2 )
   %dohm = (4/f/f)*ones(size(theta));
   % replaced with u^2+v^2 = f*sin(theta*alpha)
   dohm = (1/alpha/fu/fv)*sin(theta)./cos(alpha*theta)./sin(alpha*theta);
-  dohm(theta(:)<1e-13) = (1/fu/fv/alpha);
+  % limit theta -> 0: sin(theta)/(sin(a*theta)*a*cos(a*theta)) -> 1/a^2
+  dohm(theta(:)<1e-13) = (1/fu/fv/alpha^2);
   
 elseif ( omode == 3 )
   
@@ -51,6 +52,21 @@ elseif ( omode == 5 )
   % u^2+v^2 = f*tan( alpha*theta/2 )
   dohm = (1/alpha/fu/fv)*sin(theta).*cos(alpha*theta).^3./sin(alpha*theta);
   dohm(theta(:)<1e-13) = (1/fu/fv/alpha.^2);
-  
+
+elseif ( omode == 12 )
+  % General model: rho = g(theta), with g = tan(alpha*theta)/alpha,
+  % theta or sin(alpha*theta)/alpha for alpha >, == or < 0.
+  % dOmega = sin(theta)/( fu*fv*g(theta)*g'(theta) )
+  g = camera_general_r(theta,alpha);
+  if alpha > 1e-8
+    dg = sec(alpha*theta).^2;
+  elseif alpha < -1e-8
+    dg = cos(alpha*theta);
+  else
+    dg = ones(size(theta));
+  end
+  dohm = sin(theta)./(g.*dg)/fu/fv;
+  dohm(theta(:)<1e-13) = (1/fu/fv);
+
 end
 dohm = abs(dohm);

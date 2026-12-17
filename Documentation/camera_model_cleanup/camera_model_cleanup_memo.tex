@@ -1,0 +1,786 @@
+\documentclass[a4paper,11pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\usepackage{url}
+% \fn: function and file names, breakable after _ / , ( . and *
+\DeclareUrlCommand\fn{\urlstyle{tt}}
+\def\UrlBreaks{\do\_\do/\do,\do(\do.\do*}
+% \fnh: the same for section headings (moving arguments)
+\DeclareRobustCommand{\fnh}[1]{\texttt{\detokenize{#1}}}
+\setlength{\emergencystretch}{3em}
+
+\definecolor{diffadd}{rgb}{0.0,0.45,0.0}
+\definecolor{diffdel}{rgb}{0.70,0.0,0.0}
+\definecolor{diffhunk}{rgb}{0.45,0.0,0.55}
+\definecolor{diffbg}{rgb}{0.97,0.97,0.97}
+
+\lstdefinelanguage{udiff}{%
+  morecomment=[f][\color{diffhunk}\bfseries][0]{@@},
+  morecomment=[f][\color{diffadd}][0]{+},
+  morecomment=[f][\color{diffdel}][0]{-}
+}
+\lstset{%
+  language=udiff,
+  basicstyle=\ttfamily\scriptsize,
+  backgroundcolor=\color{diffbg},
+  frame=single,
+  rulecolor=\color{black!30},
+  breaklines=true,
+  breakatwhitespace=false,
+  postbreak=\mbox{$\hookrightarrow$\space},
+  columns=fullflexible,
+  keepspaces=true,
+  tabsize=8,
+  showstringspaces=false
+}
+
+\newcommand{\difffile}[2]{%
+  \subsection{\texorpdfstring{\fnh{#1}}{\detokenize{#1}}}
+  \lstinputlisting{diffs/#2.diff}
+}
+
+\title{Memo: Cleanup of the camera models in AIDA\_tools\\[2pt]
+  \large Merging models 1, 2, 4 and 5 into one general camera model}
+\author{Bj{\"o}rn Gustavsson}
+\date{5 November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+  \noindent
+  AIDA\_tools contained a number of radial camera models (pin-hole,
+  fish-eye and others) in \fn{Camera/camera_model.m} and
+  \fn{Camera/camera_invmodel.m}, selected by a model number. Four of
+  them (models 1, 2, 4 and 5) are special cases of a single
+  one-parameter family. This memo describes the plan to replace them
+  with a general camera model, how far the work has proceeded, and how
+  it was verified. It also reports the correction of the defects found
+  during the work, and gives the plan for the next step: a new layout
+  of the optical parameters with the external camera parameters
+  (position) first. The appendices contain unified diffs of every
+  modified function and the full text of the new functions.
+\end{abstract}
+
+\tableofcontents
+
+%======================================================================
+\section{Background}
+
+The camera model maps a line-of-sight with azimuth and zenith angles
+$(\mathrm{az},\mathrm{ze})$ to image coordinates $(u,v)$
+(\fn{camera_model}), and image coordinates back to the angles
+$(\phi,\theta)$ around and from the optical axis
+(\fn{camera_invmodel}). The camera models before this cleanup were:
+
+\begin{center}
+\begin{tabular}{@{}rll@{}}
+  \toprule
+  \fn{optmod} & radial projection $\rho(\theta)$ & comment \\
+  \midrule
+  1 & $f\tan\theta$ & pin-hole \\
+  2 & $f\sin(a\theta)$ & \\
+  3 & $f\,(a\theta + (1-a)\tan\theta)$ & ALIS default \\
+  4 & $f\,\theta^{a}$ & equidistant fish-eye for $a=1$ \\
+  5 & $f\tan(a\theta)$ & \\
+  6 & polynomial & old Kiruna all-sky camera \\
+  9 & polynomial & Kosch camera, forward model only \\
+  11 & --- & ASK camera model \\
+  $-1,-2$ (7, 8) & look-up tables & non-parametric \\
+  $-3$ & scattered look-up points & non-parametric \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\noindent
+A review of the two functions also found a number of defects:
+\begin{itemize}[nosep]
+  \item model 9 returned pixel coordinates that were then scaled by the
+    image size a second time, and had no inverse;
+  \item the forward and inverse model 6 used different polynomials,
+    centres and rotations, and the forward model skipped the final
+    scaling to pixels;
+  \item models 7 and 8 were only accepted by the forward model;
+  \item an unknown model gave an ``output not assigned'' error in the
+    inverse model;
+  \item calling without the image size printed ``obsolete'' and then
+    crashed;
+  \item model 1 returned the image centre for directions perpendicular
+    to the optical axis and mirrored points behind the camera;
+  \item the model-2 inverse returned complex angles outside the image
+    circle;
+  \item the Newton--Raphson inversion of model 3 had no iteration
+    limit;
+  \item dead code, stale comments and incorrect documentation.
+\end{itemize}
+
+%======================================================================
+\section{The general camera model}
+
+With $(u_0,v_0)=(0.5+d_u,\,0.5+d_v)$ the projection of the optical
+axis in normalised image coordinates, the general model (\fn{optmod}
+$=12$) is
+\begin{equation}
+  \rho = \left[\left(\frac{u-u_0}{f_u}\right)^2 +
+               \left(\frac{v-v_0}{f_v}\right)^2\right]^{1/2}
+       = g_\alpha(\theta) =
+  \begin{cases}
+    \dfrac{\tan(\alpha\theta)}{\alpha} & \alpha > 0,\\[6pt]
+    \theta                             & \alpha = 0,\\[2pt]
+    \dfrac{\sin(\alpha\theta)}{\alpha} & \alpha < 0,
+  \end{cases}
+  \label{eq:general}
+\end{equation}
+with the inverse
+\begin{equation}
+  \theta = g_\alpha^{-1}(\rho) =
+  \begin{cases}
+    \arctan(\alpha\rho)/\alpha & \alpha > 0,\\
+    \rho                       & \alpha = 0,\\
+    \arcsin(\alpha\rho)/\alpha & \alpha < 0.
+  \end{cases}
+\end{equation}
+The shape parameter $\alpha$ is stored in \fn{optpar(8)}; the other
+elements of \fn{optpar} keep their meaning ($f_u$, $f_v$, three
+rotation angles, $d_u$, $d_v$). The family is continuous in $\alpha$,
+$g_\alpha'(0)=1$ for every $\alpha$, and it contains the classical
+projections:
+
+\begin{center}
+\begin{tabular}{@{}rl@{}}
+  \toprule
+  $\alpha$ & projection \\
+  \midrule
+  $1$     & pin-hole (gnomonic), $\tan\theta$ \\
+  $1/2$   & stereographic, $2\tan(\theta/2)$ \\
+  $0$     & equidistant, $\theta$ \\
+  $-1/2$  & equisolid-angle, $2\sin(\theta/2)$ \\
+  $-1$    & orthographic, $\sin\theta$ \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Origin.}
+The family~\eqref{eq:general} is not new. It is the radial projection
+of the CAHVORE camera model developed at JPL by
+Gennery~\cite{gennery2006}, where $\alpha$ is called the
+\emph{linearity} ($L=1$ perspective, $L=0$ fish-eye); the JPL
+implementation uses the same validity limit $|\alpha\theta|\le\pi/2$.
+Earlier internal JPL reports from 2001--2002 are cited for it, but are
+not generally available. The same family is used as the ``fisheye
+factor'' of the panorama software PTGui from version 11
+(2018)~\cite{ptgui11}.
+
+\paragraph{Relation to other wide-angle models.}
+Two other wide-angle models are widely used in computer-vision
+software. The fish-eye model of OpenCV (\fn{cv::fisheye}) is the
+generic model of Kannala and Brandt~\cite{kannala2006}: the equidistant
+projection with a polynomial correction,
+$\rho = \theta(1+k_1\theta^2+k_2\theta^4+k_3\theta^6+k_4\theta^8)$.
+It contains $\alpha=0$ exactly and approximates the other members of
+the family. Since $\tan(\alpha\theta)/\alpha =
+\theta+\alpha^2\theta^3/3+\dots$ and $\sin(\alpha\theta)/\alpha =
+\theta-\alpha^2\theta^3/6+\dots$, near the optical axis
+$k_1\approx\alpha^2/3$ for $\alpha>0$ and $k_1\approx-\alpha^2/6$ for
+$\alpha<0$, but several coefficients are needed to match a single
+$\alpha$ over a wide field of view. The omnidirectional model in
+OpenCV's contributed modules (\fn{cv::omnidir}) is the unified model of
+Mei and Rives~\cite{mei2007}, $\rho=\sin\theta/(\xi+\cos\theta)$, with
+additional radial and tangential distortion terms. It is a different
+one-parameter family: $\xi=0$ is the pin-hole ($\alpha=1$) and $\xi=1$
+the stereographic projection ($\alpha=\tfrac12$, up to a factor 2 in
+$f$), but the equidistant, equisolid-angle and orthographic projections
+are not members. Of the Python computer-vision packages checked
+(OpenCV, Kornia, mrcal), only mrcal implements
+family~\eqref{eq:general}, as the CAHVORE model with its linearity
+parameter~\cite{mrcal}.
+
+\paragraph{Numerical details.}
+For $|\alpha| < 10^{-8}$ the code uses $g_\alpha(\theta)=\theta$; the
+error is below $\alpha^2\theta^3/3 < 10^{-16}$. Directions outside the
+range where the projection is single valued ($\alpha\theta \ge \pi/2$
+for $\alpha>0$, $|\alpha\theta|>\pi/2$ for $\alpha<0$) and image
+positions outside the image circle ($|\alpha\rho|>1$ for $\alpha<0$)
+give NaN. The angle to the optical axis is computed with
+$\theta=\operatorname{atan2}(\sqrt{s_1^2+s_2^2},\,s_3)$, where $s_i$ are
+the projections of the line-of-sight onto the camera unit vectors, so
+directions behind the camera are handled correctly.
+
+\paragraph{Solid angle of a pixel.}
+For \fn{dohmega2} the pixel solid angle of the general model is
+\begin{equation}
+  \mathrm{d}\Omega = \frac{\sin\theta}{f_u f_v\, g_\alpha(\theta)\,
+                     g_\alpha'(\theta)},\qquad
+  g_\alpha'(\theta) = \sec^2(\alpha\theta),\ 1,\ \cos(\alpha\theta)
+  \quad\text{for } \alpha>0,\ =0,\ <0,
+\end{equation}
+with the limit $1/(f_u f_v)$ at $\theta=0$.
+
+\subsection{Conversion of the legacy models}
+
+Models 1, 2, 4 and 5 map exactly onto~\eqref{eq:general}:
+
+\begin{center}
+\begin{tabular}{@{}rlll@{}}
+  \toprule
+  old model & projection & new $\alpha$ & new $f_u, f_v$ \\
+  \midrule
+  1 & $f\tan\theta$ & $1$ & unchanged (old \fn{optpar(8)} ignored) \\
+  2 & $f\sin(a\theta)$ & $-a$ & $f\cdot a$ \\
+  4 & $f\theta^{a}$, $a=1$ & $0$ & unchanged \\
+  5 & $f\tan(a\theta)$ & $a$ & $f\cdot a$ \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\noindent
+Model 4 with $a\neq1$ cannot be represented and is kept as a legacy
+code path. Model 3 is not a member of the family; it is converted
+approximately by a least-squares fit of $s\,g_\alpha(\theta)$ to
+$a\theta+(1-a)\tan\theta$ over the angles inside the image (out to the
+image corners), starting from $\alpha=1-a$, $s=1$. For an
+${\sim}80^\circ$ field of view the largest deviation is 1.5~pixels for
+$a=0.3$ and 3~pixels for $a=0.6$ in a $512\times640$ image, and zero for
+$a=0$ and $a=1$, so a re-fit of the optical parameters is recommended
+after the conversion.
+
+%======================================================================
+\section{Plan and status}
+
+\begin{longtable}{@{}p{0.04\textwidth}p{0.62\textwidth}p{0.26\textwidth}@{}}
+  \toprule
+  & step & status \\
+  \midrule
+  \endhead
+  1 & Safety net: put the code under version control or make a backup
+      before editing. &
+      Done as a backup: git is not available on the machine, the
+      originals are in \fn{.backup_camera_cleanup_20261105/}. \\
+  2 & Add a single function converting legacy (\fn{optpar},
+      \fn{optmod}) pairs to the general model. &
+      Done: \fn{camera_optmod_legacy2general}. \\
+  3 & Rewrite the parametric part of \fn{camera_model} and
+      \fn{camera_invmodel}: one general case, legacy numbers accepted
+      and converted on the fly, defects in the review fixed,
+      documentation corrected. &
+      Done. New helpers \fn{camera_general_r} and
+      \fn{camera_general_theta}. \\
+  4 & Pixel solid angle in \fn{dohmega2}. & Done. \\
+  5 & Fit cost functions \fn{automat2} and \fn{automat4}: no pull of
+      $\alpha$ towards 1 for the general model, NaN residuals
+      penalised. & Done (\fn{automat4} added in step 8). \\
+  6 & Starcal GUI: one table mapping drop-down positions to model
+      numbers, used by the GUI and all copies of
+      \fn{runopticsoptimization}; new drop-down labels and tooltips;
+      \fn{updchange_optmod}; conversion of legacy models on loading in
+      \fn{stargui}; field-of-view estimates in \fn{stargui} and
+      \fn{updstrpl}; default model in \fn{starcal}; help text. &
+      Done in code. Not yet tested interactively. \\
+  7 & Verification: self-test of the models, comparison with the old
+      code, re-fit of a stored calibration in Starcal. &
+      Self-test and comparison done. Interactive Starcal test pending
+      (user). \\
+  8 & Correct the defects listed as known issues in the first version
+      of this memo (section~\ref{sec:defects}). &
+      Done and tested. \\
+  9 & New layout of \fn{optpar} with the external camera parameters
+      (section~\ref{sec:optpar2}). &
+      Planned, not started. \\
+  \bottomrule
+\end{longtable}
+
+\subsection{Decisions taken}
+\begin{itemize}[nosep]
+  \item The general model has the new number 12. Reusing 1 was
+    rejected because old model-1 files carry an arbitrary
+    \fn{optpar(8)} that would be read as $\alpha$.
+  \item Stored \fn{.opt}/\fn{.acc} files are not rewritten; legacy
+    numbers are converted when used.
+  \item Models 3 (\,$f(1-a)\tan\theta + f a\theta$\,) and 6 (old Kiruna
+    all-sky camera) will be removed soon. They are therefore left in
+    \fn{camera_model}/\fn{camera_invmodel} unchanged in behaviour, but
+    removed from the GUI.
+  \item The Starcal drop-down contains, in this order:
+    \emph{General tan(alpha*theta)/alpha | theta | sin(alpha*theta)/alpha}
+    (12), \emph{non-parametric} ($-2$) and \emph{ASK} (11). A loaded
+    calibration with model $-1$ keeps $-1$ when re-fitted.
+  \item Loaded calibrations with model 3 (including the ALIS starting
+    guess from \fn{guess_alis_optpar}) are converted to the general
+    model by the least-squares approximation, with a message giving
+    $\alpha$ and the largest deviation in pixels.
+\end{itemize}
+
+\subsection{Files}
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+  \toprule
+  file & change \\
+  \midrule
+  \fn{Camera/camera_model.m}          & rewritten \\
+  \fn{Camera/camera_invmodel.m}       & rewritten (now UTF-8) \\
+  \fn{Camera/camera_general_r.m}      & new \\
+  \fn{Camera/camera_general_theta.m}  & new \\
+  \fn{Camera/camera_optmod_legacy2general.m} & new \\
+  \fn{Camera/camera_model_selftest.m} & new \\
+  \fn{Camera/dohmega2.m}              & model 12 added, model-2 limit \\
+  \fn{Camera/Contents.m}              & new functions listed \\
+  \fn{Starcal/starcal_optmod_list.m}  & new \\
+  \fn{Starcal/automat2.m}             & penalty and NaN handling \\
+  \fn{Starcal/automat4.m}             & penalty and NaN handling \\
+  \fn{Starcal/stargui.m}              & conversion on load, FOV \\
+  \fn{Starcal/starcal.m}              & default model 12 \\
+  \fn{Starcal/starhelp.m}             & help page 7 \\
+  \fn{Starcal/update/updautomat.m}    & drop-down, labels, tooltips \\
+  \fn{Starcal/update/updchange_optmod.m} & rewritten \\
+  \fn{Starcal/M6/runopticsoptimization.m} & drop-down mapping,
+    camera vectors \\
+  \fn{Starcal/M7..M9/runopticsoptimization.m} & drop-down mapping,
+    camera vectors (one file) \\
+  \fn{Skymap/updstrpl.m}              & FOV initial guess for model 12 \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\noindent
+Files with Latin-1 encoding (\fn{automat2.m}, \fn{stargui.m},
+\fn{automat4.m}, \fn{runopticsoptimization.m}) were edited
+byte-for-byte and keep their encoding. \fn{M8} and \fn{M9} are symbolic
+links to \fn{M7}.
+
+%======================================================================
+\section{Verification}
+
+All tests were run with MATLAB R2021b in batch mode.
+
+\paragraph{Self-test.} \fn{camera_model_selftest} checks, for a rotated
+camera and directions out to $60^\circ$ from the optical axis:
+\begin{itemize}[nosep]
+  \item round trip \fn{camera_model} $\to$ \fn{camera_invmodel} for
+    $\alpha\in\{1, 0.5, 10^{-9}, 0, -10^{-9}, -0.5, -0.8\}$: largest
+    errors $8\times10^{-16}$ rad in $\theta$ and $\phi$;
+  \item legacy models 1, 2, 4 and 5 against their textbook formulas:
+    largest deviation $3.4\times10^{-13}$ pixels, inverse
+    $8\times10^{-16}$ rad;
+  \item continuity at $\alpha=0$: $8.7\times10^{-15}$;
+  \item NaN outside the projection and behind a pin-hole camera;
+  \item \fn{dohmega2} for model 12 against the legacy formulas,
+    including $\theta=0$: relative difference $\le 7\times10^{-16}$;
+  \item approximation of model 3 (see above);
+  \item no penalty on \fn{optpar(8)} in \fn{automat2} and
+    \fn{automat4} for models 11 and 12: the cost equals the plain
+    residual norm to $5\times10^{-15}$ (run when Starcal is on the
+    path).
+\end{itemize}
+All tests pass.
+
+\paragraph{Comparison with the original code.} The backed-up originals
+were run side by side with the new functions for models 1 ($a=1$ and
+$a=0.3$), 2, 3, 4 ($a=1$ and $a=0.9$), 5, 6 and the non-parametric
+look-up tables. The forward models agree to $2.3\times10^{-13}$ pixels
+and the inverse models to $7\times10^{-16}$ rad.
+
+\paragraph{Fit.} A synthetic star field (150 stars, $\alpha=-0.3$,
+rotated camera) was fitted with \fn{fminsearch} and \fn{automat2},
+starting from $\alpha=1$. The fit recovered all parameters to
+$8\times10^{-11}$.
+
+\paragraph{Not yet verified.} The Starcal GUI has not been exercised
+interactively: loading old calibrations, searching with the general
+model with $\alpha$ free and locked, the non-parametric and ASK
+entries, and the help page.
+
+%======================================================================
+\section{Corrected defects}
+\label{sec:defects}
+
+The first version of this memo listed three defects that were found
+but not fixed. They are now corrected:
+
+\begin{enumerate}[nosep]
+  \item \textbf{\fn{automat2} pulled \fn{optpar(8)} towards 1 for the
+    ASK model}, where it is not a shape parameter. The penalty
+    $(\mathtt{optpar(8)}-1)^2$ is now only added for the legacy models 1,
+    2, 4 and 5. The same defect was found in \fn{automat4} (the robust
+    cost function used by \fn{trackemdown}), which added the penalty
+    for every model except 3, so also for the general model 12 and for
+    ASK. It is corrected in the same way, and a star outside the range
+    of the projection now counts as a large error instead of making
+    the cost NaN.
+  \item \textbf{Wrong limit of \fn{dohmega2} for legacy model 2 at
+    $\theta=0$.} With $\rho=f\sin(a\theta)$,
+    $\mathrm{d}\Omega=\sin\theta/(f_uf_v\,a\sin(a\theta)\cos(a\theta))
+    \to 1/(a^2f_uf_v)$; the code used $1/(af_uf_v)$. Corrected.
+  \item \textbf{\fn{runopticsoptimization} built the camera unit vectors
+    \fn{SkMp.e1}, \fn{e2}, \fn{e3} from the previous parameters}
+    (\fn{SkMp.optpar}) instead of the fitted ones after a parametric
+    search. They are now built from the fitted \fn{optpar}, the same
+    way as in \fn{automat2}. Corrected in both copies (\fn{M6} and
+    \fn{M7}, which \fn{M8} and \fn{M9} link to).
+\end{enumerate}
+
+\paragraph{Tests.}
+\begin{itemize}[nosep]
+  \item \fn{camera_model_selftest} now includes $\theta=0$ in the
+    \fn{dohmega2} comparison and checks the cost functions (test~7);
+    all tests pass. With the old \fn{dohmega2} and \fn{automat4}
+    these tests fail by construction (a factor $1/a$, and a penalty
+    $(\alpha-1)^2$).
+  \item \fn{dohmega2}, model 2, $a=0.7$: $\mathrm{d}\Omega(0)$ and
+    $\mathrm{d}\Omega(10^{-6})$ agree to $1.6\times10^{-13}$ and equal
+    $1/(a^2f_uf_v)$.
+  \item \fn{runopticsoptimization} was run in batch mode with
+    uicontrols in an invisible figure, a synthetic star field
+    ($\alpha=-0.3$) and a previous \fn{SkMp.optpar} with quite
+    different rotations. For the \fn{M7} copy the fitted rotations and
+    $\alpha$ were recovered to $4\times10^{-3}$, and \fn{SkMp.e1},
+    \fn{e2}, \fn{e3} are identical to the unit vectors of the fitted
+    rotations (difference 0; 0.5 from those of the previous ones).
+  \item The \fn{M6} copy could not be run to that point (next item).
+\end{itemize}
+
+\paragraph{Further defects found while testing (not fixed).}
+\begin{itemize}[nosep]
+  \item \fn{M6/runopticsoptimization} calls \fn{fminunc} with the
+    obsolete extra-argument syntax,
+    \fn{fminunc('automat2',startpar,[],[],identstars,...)}; with a
+    current Optimization Toolbox this fails with ``Too many input
+    arguments''. \fn{M7} uses \fn{fminsearch} with an anonymous
+    function and works. \fn{M6} is presumably only used with old
+    MATLAB versions.
+  \item \fn{trackemdown} (\fn{M6} and \fn{M7}) hard-codes the legacy
+    model 3 and calls \fn{automat4}, \fn{project_directions} and
+    \fn{starsinimg} without the image size, which \fn{camera_model}
+    requires; this also failed with the original code.
+  \item After a parametric search \fn{runopticsoptimization} sets the
+    field-of-view slider with the pin-hole formula
+    $2\arctan(1/(2f))$, also for the general model.
+\end{itemize}
+
+%======================================================================
+\section{Plan: new layout of the optical parameters}
+\label{sec:optpar2}
+
+\subsection{Goal}
+
+The parameter vector of the general model should hold the external
+camera parameters first, then the rotations, then the internal
+parameters:
+
+\begin{center}
+\begin{tabular}{@{}p{0.17\textwidth}p{0.55\textwidth}p{0.2\textwidth}@{}}
+  \toprule
+  index (new) & content & index (current) \\
+  \midrule
+  1, 2, 3   & latitude, longitude (degrees), altitude (km) of the camera & --- \\
+  4, 5, 6   & East, North, Up position (km) in a local ENU system,
+              NaN if not available & --- \\
+  7, 8, 9   & the three camera rotation angles & 3, 4, 5 \\
+  10, 11    & shift of the optical axis $d_u$, $d_v$ & 6, 7 \\
+  12, 13    & focal widths $f_u$, $f_v$ & 1, 2 \\
+  14, \ldots & shape parameter(s), $\alpha$ for model 12 & 8 \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\noindent
+Only the rotations and the internal parameters (elements 7 and up)
+are fitted to the stars; the external parameters 1--6 come from the
+observation metadata and are kept fixed. The layout is called
+\emph{version 2} below, the current layout \emph{version 1}.
+
+\subsection{What the survey of the code shows}
+
+A search of all \fn{.m} files (backups excluded) gives about 125
+files that index \fn{optpar} numerically or build it as a literal,
+and about 40 more that only pass it on:
+
+\begin{center}
+\begin{tabular}{@{}p{0.3\textwidth}rp{0.5\textwidth}@{}}
+  \toprule
+  directory & files & main uses \\
+  \midrule
+  Camera        & 26 & models, projections, triangulation, \fn{dohmega2} \\
+  Starcal       & 23 & fitting, GUI, saving, initial guesses \\
+  Skymap        &  4 & star plots, FOV sliders \\
+  Spectral\_cal & 15 & rotations, \fn{optpar(9)} as model number \\
+  Fits\_tools   &  8 & reading \fn{.acc}, default literals \\
+  Tomography    & 17 & scripts reordering \fn{.acc} rows \\
+  ASK/HSOFT, Aurora, ALIS, Imgtools, Examples, others & 32 &
+    \fn{optpar(9)}, literals, \fn{.acc} rows \\
+  \bottomrule
+\end{tabular}
+\end{center}
+
+\noindent
+Points that shape the plan:
+\begin{itemize}[nosep]
+  \item \fn{optpar(9)} carries the model number and is read in about
+    40 places; \fn{optpar(10)} is a rotation-order flag for
+    \fn{camera_base}/\fn{camera_rot} (1 gives a different order of
+    the three rotations). Only the \fn{camera_base} callers honour the
+    flag; \fn{inv_project_*}, \fn{triangulate*}, \fn{auto_p_triang}
+    and \fn{atm_attenuation} ignore it, and \fn{inv_project_points}
+    uses its own code 213.
+  \item \fn{camera_model} and \fn{camera_invmodel} never use the
+    rotation elements: they receive the camera unit vectors
+    \fn{e1}, \fn{e2}, \fn{e3} built by the callers. They do not need
+    the camera position either, since they map directions.
+  \item The camera position is today passed beside \fn{optpar}: as a
+    local position \fn{r} (km, from \fn{AIDAstationize}/\fn{makenlcpos},
+    \fn{stns(i).obs.xyz}) to \fn{project_point}, \fn{inv_project_img*},
+    \fn{triangulate*} and the tomography set-up, and as geodetic
+    \fn{lat0}, \fn{long0}, \fn{alt0} to \fn{project_llh2img} and
+    \fn{inv_proj_img_l*}. Starcal takes it from \fn{obs.longlat}.
+  \item The fitting is done by \fn{automat2} (Starcal search, via
+    \fn{runopticsoptimization}) and \fn{automat4} (\fn{trackemdown}).
+    Both index the vector directly and apply a lock penalty element by
+    element over the whole vector. The GUI maps its fields to indices
+    3, 4, 5, 1, 2, 6, 7, 8 in \fn{updautomat} and
+    \fn{runopticsoptimization}.
+  \item Stored parameters are \fn{.acc} rows
+    \fn{[stn az ze jd1 jd2 optmod f1 f2 a b g du dv alpha order]},
+    reordered by \fn{acc([7:14 6 15])} in \fn{find_optpar},
+    \fn{acc2optpar} and many scripts (one script uses another column
+    layout), and \fn{*_param.mat} files from \fn{saveoptident}.
+  \item ASK (model 11) uses elements 1--8 for its own parameters,
+    with its rotation in elements 6--8; the non-parametric models use
+    a struct.
+\end{itemize}
+
+\subsection{Proposed design}
+
+\begin{enumerate}[nosep]
+  \item \textbf{One place that knows the layout.} A function
+    \fn{camera_optpar_parts(optpar,optmod)} returns a struct with the
+    fields \fn{lat}, \fn{lon}, \fn{alt}, \fn{enu}, \fn{rot},
+    \fn{shift}, \fn{f}, \fn{shape} and \fn{order} for both layouts. No
+    other function indexes the vector numerically. A companion
+    \fn{camera_optpar_v1tov2(optpar,optmod,pos)} converts; it calls
+    \fn{camera_optmod_legacy2general} first, so legacy models end up
+    as model 12 in version 2.
+  \item \textbf{Model number and rotation order outside the vector.}
+    Version 2 has no element for the model number (its tail holds a
+    model-dependent number of shape parameters). The model number is
+    passed as \fn{optmod}, as \fn{camera_model} already does, and
+    stored beside the vector in files and structs
+    (\fn{obs.optmod}, \fn{SkMp.optmod}, \fn{PO.optmod}). Version 2 uses
+    a single rotation convention (the current default order); a
+    version-1 vector with order flag 1 is converted to equivalent
+    angles of the default order (\fn{oldrots2newerrots} or a
+    rotation-matrix decomposition).
+  \item \textbf{Recognising the layout.} Version-1 parametric vectors
+    have 8--10 elements; version-2 vectors of model 12 have at least
+    14. The test lives only in \fn{camera_optpar_parts}, so it can be
+    removed when version 1 is retired.
+  \item \textbf{Camera core first.} \fn{camera_model},
+    \fn{camera_invmodel} and \fn{dohmega2} read the internal parameters
+    through \fn{camera_optpar_parts}; version-1 input keeps working, as
+    legacy model numbers do now. A helper
+    \fn{camera_optpar_base(optpar,optmod)} returns \fn{e1}, \fn{e2},
+    \fn{e3} (identity for ASK) and replaces the scattered
+    \fn{camera_base}/\fn{camera_rot} calls; this also removes the
+    inconsistent handling of the rotation-order flag.
+  \item \textbf{Fitting only the rotations and internal parameters.}
+    \fn{automat2} and \fn{automat4} take the free parameters
+    $p$ and the full version-2 vector as a template:
+    \fn{optpar = template; optpar(7:end) = p}. Lock vectors and start
+    values then have the length of $p$, and the external elements
+    cannot change. \fn{runopticsoptimization} (M6 and M7) fills
+    elements 1--6 from \fn{SkMp.obs} (geodetic position, and
+    \fn{obs.xyz} when available, otherwise NaN) and maps the GUI fields
+    through one index table instead of the hard-coded
+    3, 4, 5, 1, 2, 6, 7, 8. The same for \fn{trackemdown}, which also
+    gets the image size and the current model instead of the
+    hard-coded model 3.
+  \item \textbf{Starcal and Skymap.} \fn{updautomat},
+    \fn{updchange_optmod}, \fn{stargui} (FOV, sliders, loading),
+    \fn{starcal} (defaults, \fn{guess_alis_optpar}), \fn{revert_optpar},
+    \fn{updfliplrud}, \fn{starplot}, \fn{starplot2},
+    \fn{staroverplot}, \fn{starsinimg}, \fn{autoidentify},
+    \fn{findneareststarxy}, \fn{remove_neareststarxy},
+    \fn{make_r_o_theta} and \fn{updstrpl} use
+    \fn{camera_optpar_parts}/\fn{camera_optpar_base}. Loaded version-1
+    parameters are converted on loading, as legacy models are now.
+  \item \textbf{Storage.} A new \fn{.acc} row version with the
+    version-2 vector and the model number, written by
+    \fn{saveas_acc}; \fn{find_optpar}, \fn{find_optpar2} and
+    \fn{acc2optpar} read both versions and return version-2 vectors
+    for parametric models. Old \fn{.acc}, \fn{.opt} and
+    \fn{*_param.mat} files are not rewritten.
+  \item \textbf{Projection and triangulation functions.} Functions
+    that take the camera position beside \fn{optpar}
+    (\fn{project_point}, \fn{inv_project_img*}, \fn{triangulate*},
+    \fn{project_llh2img}, \fn{inv_proj_img_l*}, \ldots) keep their
+    signatures for now and use the position argument when it is
+    given, otherwise the position in a version-2 vector. Simplifying
+    the signatures is a later step.
+  \item \textbf{Scripts and other directories.} Tomography, Aurora,
+    Examples, ASK and Spectral\_cal scripts that reorder \fn{.acc}
+    rows or use \fn{optpar(9)} keep working on version-1 vectors,
+    because the core accepts both layouts. They are migrated one at a
+    time, or replaced by calls to \fn{acc2optpar}.
+\end{enumerate}
+
+\subsection{Order of work}
+
+\begin{longtable}{@{}p{0.04\textwidth}p{0.62\textwidth}p{0.26\textwidth}@{}}
+  \toprule
+  & step & test \\
+  \midrule
+  \endhead
+  A & \fn{camera_optpar_parts}, \fn{camera_optpar_v1tov2},
+      \fn{camera_optpar_base}. &
+      Round trip v1$\to$v2$\to$parts for all legacy models and both
+      rotation orders. \\
+  B & \fn{camera_model}, \fn{camera_invmodel}, \fn{dohmega2} on
+      version 2. &
+      Identical pixels and angles for v1 and v2 input; self-test. \\
+  C & \fn{automat2}, \fn{automat4}, \fn{runopticsoptimization},
+      \fn{trackemdown}. &
+      Synthetic fit: parameters recovered, elements 1--6 unchanged. \\
+  D & Starcal GUI and Skymap functions. &
+      Batch test as in section~\ref{sec:defects}, then interactive
+      (user). \\
+  E & \fn{.acc} writing and reading. &
+      Write/read round trip; old \fn{.acc} files still read. \\
+  F & Camera projection and triangulation functions. &
+      Same results with the position as argument and from
+      \fn{optpar}. \\
+  G & Scripts in other directories, as needed. & Per script. \\
+  \bottomrule
+\end{longtable}
+
+\subsection{Decisions needed}
+\begin{itemize}[nosep]
+  \item Units: altitude and ENU position in km (as \fn{makenlcpos} and
+    \fn{obs.xyz} today), latitude and longitude in degrees?
+  \item The origin of the ENU system is not in the vector. Is it
+    enough that the caller knows it (as with \fn{obs.xyz} today), or
+    should it be stored beside the vector?
+  \item Model number and rotation order outside the vector, as
+    proposed, or the model number as the last element?
+  \item Should ASK (model 11) and the non-parametric models also get
+    the external parameters (for the struct: new fields), or stay as
+    they are?
+\end{itemize}
+
+%======================================================================
+\section{Changes in behaviour}
+
+\begin{itemize}[nosep]
+  \item Directions behind a pin-hole camera, or outside the range of
+    the projection, give NaN instead of a mirrored point or the image
+    centre.
+  \item Model 9 no longer scales its pixel coordinates twice.
+  \item Calling \fn{camera_model}/\fn{camera_invmodel} without the image
+    size, or with an unknown model, stops with a clear error.
+  \item The inverse of model 3 gives NaN (with a warning) where
+    Newton--Raphson does not converge in 100 iterations.
+  \item Model 3 calibrations loaded into Starcal are approximated by
+    the general model; re-run the search for optical parameters.
+\end{itemize}
+
+%======================================================================
+\section{Remaining work and known issues}
+
+\begin{enumerate}[nosep]
+  \item Interactive test of the Starcal GUI (in progress, user).
+  \item Remove models 3 and 6 from \fn{camera_model},
+    \fn{camera_invmodel} and \fn{dohmega2}, together with the
+    now-unused \fn{Starcal/optparOld2optparNew.m}.
+  \item The defects listed here in the first version of this memo are
+    corrected (section~\ref{sec:defects}). The further defects found
+    while testing those corrections (end of
+    section~\ref{sec:defects}) remain to be decided.
+  \item New layout of the optical parameters
+    (section~\ref{sec:optpar2}).
+  \item Put AIDA\_tools under version control (git needs the Xcode
+    command-line tools on this machine).
+\end{enumerate}
+
+%======================================================================
+\begin{thebibliography}{9}
+\bibitem{gennery2006}
+  D.~B.~Gennery, Generalized camera calibration including fish-eye
+  lenses, \emph{International Journal of Computer Vision}
+  \textbf{68}(3), 239--266, 2006,
+  \href{https://doi.org/10.1007/s11263-006-5168-1}{doi:10.1007/s11263-006-5168-1}.
+\bibitem{ptgui11}
+  PTGui 11 release notes, 2018,
+  \url{https://ptgui.com/whatsnew/110000}; the formula is given at
+  \url{https://wiki.panotools.org/Fisheye_Projection}.
+\bibitem{kannala2006}
+  J.~Kannala and S.~S.~Brandt, A generic camera model and calibration
+  method for conventional, wide-angle, and fish-eye lenses,
+  \emph{IEEE Transactions on Pattern Analysis and Machine
+  Intelligence} \textbf{28}(8), 1335--1340, 2006,
+  \href{https://doi.org/10.1109/TPAMI.2006.153}{doi:10.1109/TPAMI.2006.153}.
+\bibitem{mei2007}
+  C.~Mei and P.~Rives, Single view point omnidirectional camera
+  calibration from planar grids, \emph{Proceedings 2007 IEEE
+  International Conference on Robotics and Automation}, 3945--3950,
+  2007,
+  \href{https://doi.org/10.1109/ROBOT.2007.364084}{doi:10.1109/ROBOT.2007.364084}.
+\bibitem{mrcal}
+  D.~Kogan, mrcal lens models,
+  \url{https://mrcal.secretsauce.net/lensmodels.html}.
+\end{thebibliography}
+
+%======================================================================
+\appendix
+
+\section{Reading the diffs}
+
+The appendices list the changes as unified diffs, produced with
+\texttt{diff -u} against the backups in
+\fn{.backup_camera_cleanup_20261105/}, the format shown by Emacs
+\texttt{ediff}/\texttt{diff-mode}. Lines starting with
+\textcolor{diffdel}{\texttt{-}} are removed, lines starting with
+\textcolor{diffadd}{\texttt{+}} are added, and
+\textcolor{diffhunk}{\texttt{@@}} lines give the line numbers of each
+hunk in the old and new file. New files are shown as diffs against an
+empty file. Non-ASCII characters (mostly mis-encoded copyright signs)
+are shown as \texttt{?} or \texttt{(C)}. The diff files are in
+\fn{Documentation/camera_model_cleanup/diffs/}.
+
+\section{Modified functions in Camera}
+\difffile{Camera/camera_model.m}{camera_model}
+\difffile{Camera/camera_invmodel.m}{camera_invmodel}
+\difffile{Camera/dohmega2.m}{dohmega2}
+\difffile{Camera/Contents.m}{Contents}
+
+\section{Modified functions in Starcal}
+\difffile{Starcal/automat2.m}{automat2}
+\difffile{Starcal/automat4.m}{automat4}
+\difffile{Starcal/stargui.m}{stargui}
+\difffile{Starcal/starcal.m}{starcal}
+\difffile{Starcal/starhelp.m}{starhelp}
+\difffile{Starcal/update/updautomat.m}{updautomat}
+\difffile{Starcal/update/updchange_optmod.m}{updchange_optmod}
+\difffile{Starcal/M6/runopticsoptimization.m}{runopticsoptimization_M6}
+\difffile{Starcal/M7, M8, M9/runopticsoptimization.m}{runopticsoptimization_M7-M9}
+
+\section{Modified functions in Skymap}
+\difffile{Skymap/updstrpl.m}{updstrpl}
+
+\section{New functions}
+\difffile{Camera/camera_general_r.m}{camera_general_r}
+\difffile{Camera/camera_general_theta.m}{camera_general_theta}
+\difffile{Camera/camera_optmod_legacy2general.m}{camera_optmod_legacy2general}
+\difffile{Camera/camera_model_selftest.m}{camera_model_selftest}
+\difffile{Starcal/starcal_optmod_list.m}{starcal_optmod_list}
+
+\end{document}

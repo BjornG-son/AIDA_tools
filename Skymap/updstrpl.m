@@ -77,6 +77,22 @@ if isfield(SkMp,'optmod')
       if isfield(SkMp, 'param_load')
         [~,theta] = camera_invmodel(0,0,SkMp.optpar,SkMp.optmod,size(SkMp.img));
         fov = abs(theta)*180/pi*fov/SkMp.oldfov;
+      elseif SkMp.optmod == 12
+        % General camera model: keep the shape parameter alpha and
+        % set the focal widths so that the image edge is at FOV
+        alpha = 1;
+        if numel(SkMp.optpar) >= 8
+          alpha = SkMp.optpar(8);
+        end
+        f = 1/2/camera_general_r(fov*pi/180,alpha);
+        if ~isfinite(f)
+          % FOV outside the range of this alpha, fall back to equidistant
+          alpha = 0;
+          f = 1/2/(fov*pi/180);
+        end
+        SkMp.optpar = [ sign(SkMp.optpar(1))*f, ...
+                        sign(SkMp.optpar(2))*f, ...
+                        az0, -ze0, rot0 0 0 alpha];
       elseif SkMp.optmod ~= 2
         SkMp.optpar = [ sign(SkMp.optpar(1))*(1/2/tan(fov*pi/180)), ...
                         sign(SkMp.optpar(2))*(1/2/tan(fov*pi/180)), ...

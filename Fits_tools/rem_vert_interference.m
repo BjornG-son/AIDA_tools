@@ -26,7 +26,7 @@ if ( nrregs==1 )
   
 elseif ( nrregs == 2 )
   
-  [imgin,bg] = detrend(imgin,'linear',round([size(imgin,1)/2 size(imgin,1)/2+1]));
+  [imgin,bg] = detrendA(imgin,'linear',round([size(imgin,1)/2 size(imgin,1)/2+1]));
   fk = fft(imgin(1:end/2,:));
   fk(notch_lines,:) = 0;
   fk(end-notch_lines+2,:) = 0;

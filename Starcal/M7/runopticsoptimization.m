@@ -36,16 +36,12 @@ locked_par(6) = get(ui7a(6),'value');
 locked_par(7) = get(ui7a(7),'value');
 locked_par(8) = get(ui7a(12),'value');
 
-mode = get(ui7(8),'Value');
-
-if mode == 7
+% Camera model of the selected drop-down entry, see STARCAL_OPTMOD_LIST
+[~,optmod_list] = starcal_optmod_list;
+mode = optmod_list(get(ui7(8),'Value'));
+if mode == -2 && isfield(SkMp,'optmod') && isequal(SkMp.optmod,-1)
+  % Keep the unrotated non-parametric variant of a loaded calibration
   mode = -1;
-end
-if mode == 8
-  mode = -2;
-end
-if mode == 9
-  mode = 11;
 end
 
 set(figoptp,'pointer','watch')
@@ -175,10 +171,12 @@ else
   
   optpar = fminsearch(@(startpar) automat2(startpar,identstars,mode,sp2,locked_par,size(SkMp.img)),startpar);
   
-  if length(SkMp.optpar) > 9
-    [e1,e2,e3] = camera_base(SkMp.optpar(3),SkMp.optpar(4),SkMp.optpar(5),SkMp.optpar(10));
+  % Camera unit vectors of the fitted parameters, built the same way
+  % as in AUTOMAT2 (was built from the previous SkMp.optpar)
+  if length(optpar) > 9
+    [e1,e2,e3] = camera_base(optpar(3),optpar(4),optpar(5),optpar(10));
   else
-    [e1,e2,e3] = camera_base(SkMp.optpar(3),SkMp.optpar(4),SkMp.optpar(5));
+    [e1,e2,e3] = camera_base(optpar(3),optpar(4),optpar(5));
   end
   set(SkMp.ui3(4),'value',180/pi*atan(1/2/mean(abs(optpar(1:2)))));
   set(SkMp.ui3(3),'value',optpar(3));
